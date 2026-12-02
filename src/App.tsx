@@ -311,7 +311,9 @@ export function App() {
             metrics={metrics}
             metricsLoading={metricsLoading}
             metricsError={metricsError}
-            historyCount={historyError ? null : historyItems.length}
+            historyItems={historyItems}
+            historyLoading={historyLoading}
+            historyError={historyError}
             onNavigate={navigate}
           />
         );
@@ -400,8 +402,9 @@ export function App() {
       case 'about':
         return (
           <AboutProjectPage
-            recordsAfterCleaning={metrics?.records_after_cleaning}
-            testRecords={metrics?.test_records}
+            metrics={metrics}
+            metricsLoading={metricsLoading}
+            metricsError={metricsError}
             onNavigate={navigate}
           />
         );
