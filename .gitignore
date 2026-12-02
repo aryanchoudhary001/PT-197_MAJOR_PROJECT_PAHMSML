@@ -1,3 +1,19 @@
+# Dependencies and compiled build artifacts
 node_modules/
 dist/
+dist-server/
+
+# Environment variables and secrets (keep .env.example committed)
 .env
+.env.*
+!.env.example
+
+# Logs, caches, and OS metadata
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+*.tsbuildinfo
+.DS_Store
+Thumbs.db

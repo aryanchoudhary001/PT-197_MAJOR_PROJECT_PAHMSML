@@ -24,7 +24,8 @@ import {
 } from './src/server/models/PredictionHistory.js';
 
 try {
-  if (fs.existsSync('.env')) {
+  // Load .env locally when available; cloud hosts like Render pass variables directly.
+  if (fs.existsSync('.env') && typeof process.loadEnvFile === 'function') {
     process.loadEnvFile();
   }
 } catch {
@@ -225,6 +226,8 @@ export async function createExpressApp() {
   const app = express();
 
   app.disable('x-powered-by');
+  // Trust the first proxy hop (e.g., Render HTTPS proxy) so forwarded host headers work reliably.
+  app.set('trust proxy', 1);
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -612,9 +615,18 @@ export async function createExpressApp() {
     app.use(vite.middlewares);
   } else if (process.env.CARDIOPREDICT_SKIP_VITE !== '1') {
     const distDir = path.resolve(__dirname, 'dist');
+    const indexHtmlPath = path.join(distDir, 'index.html');
     app.use(express.static(distDir));
-    app.use((_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.use((req, res) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return res.status(404).end();
+      }
+      if (!fs.existsSync(indexHtmlPath)) {
+        return res
+          .status(503)
+          .send('Frontend build not found. Run "npm run build" before starting the server.');
+      }
+      return res.sendFile(indexHtmlPath);
     });
   }
 

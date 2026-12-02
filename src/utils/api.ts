@@ -22,6 +22,16 @@ export class ApiRequestError extends Error {
   }
 }
 
+// Uses relative /api/... URLs when frontend and Express run on one Render service.
+// If VITE_API_BASE_URL is ever set for separate hosting, prepend it cleanly.
+function resolveApiUrl(url: string): string {
+  const configuredBase = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+  if (!configuredBase || !url.startsWith('/')) {
+    return url;
+  }
+  return `${configuredBase}${url}`;
+}
+
 export async function fetchJson<T>(
   url: string,
   options?: RequestInit & { timeoutMs?: number; unreachableMessage?: string }
@@ -29,10 +39,11 @@ export async function fetchJson<T>(
   const timeoutMs = options?.timeoutMs ?? 25000;
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  const requestUrl = resolveApiUrl(url);
 
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await fetch(requestUrl, {
       ...options,
       signal: controller.signal,
     });
