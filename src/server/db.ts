@@ -1,5 +1,8 @@
 import mongoose from 'mongoose';
 
+// Fail fast instead of queueing Mongoose queries indefinitely when MongoDB is offline.
+mongoose.set('bufferCommands', false);
+
 export class DatabaseConfigError extends Error {
   readonly code = 'MONGODB_NOT_CONFIGURED';
   constructor(message: string) {
@@ -17,6 +20,7 @@ export class DatabaseConnectionError extends Error {
   }
 }
 
+// Reused across requests so concurrent API calls share one Mongoose connection pool.
 let connectionPromise: Promise<typeof mongoose> | null = null;
 
 function safeEncodeComponent(value: string): string {
@@ -28,6 +32,7 @@ function safeEncodeComponent(value: string): string {
   }
 }
 
+// Cleans quotes/prefixes and safely URL-encodes Atlas username/password special characters.
 function normalizeMongoUri(raw?: string): string {
   if (typeof raw !== 'string') return '';
   let trimmed = raw.trim();

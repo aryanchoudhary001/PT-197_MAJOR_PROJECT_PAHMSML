@@ -3,15 +3,24 @@ import fs from 'node:fs';
 import express, { type Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getModelMetrics, predictCardio, type PatientInput } from './src/server/annModel.js';
+import {
+  getDatasetPreview,
+  getDatasetSummary,
+  getFeatureImportance,
+  getModelMetrics,
+  predictCardio,
+  type PatientInput,
+} from './src/server/annModel.js';
 import {
   connectToMongo,
   DatabaseConfigError,
   DatabaseConnectionError,
+  isMongoConfigured,
 } from './src/server/db.js';
 import {
   PredictionHistoryModel,
   toPredictionHistoryDTO,
+  type PredictionHistoryDTO,
 } from './src/server/models/PredictionHistory.js';
 
 try {
@@ -27,8 +36,44 @@ const __dirname = path.dirname(__filename);
 
 const SAFE_PREDICTION_ID_RE = /^[a-zA-Z0-9_-]{8,64}$/;
 
+// In-memory fallback store used when MONGODB_URI is not configured or MongoDB is unreachable
+const inMemoryHistory: PredictionHistoryDTO[] = [];
+let mongoFallbackWarned = false;
+
+function warnMongoFallback(reason: unknown) {
+  if (!mongoFallbackWarned) {
+    mongoFallbackWarned = true;
+    const msg = reason instanceof Error ? reason.message : String(reason);
+    console.warn(`[AI Studio] MongoDB unavailable (${msg}) — using in-memory prediction history store`);
+  }
+}
+
+function isDatabaseOfflineError(err: unknown): boolean {
+  if (err instanceof DatabaseConfigError || err instanceof DatabaseConnectionError) {
+    return true;
+  }
+  if (err && typeof err === 'object') {
+    const name = 'name' in err ? String(err.name) : '';
+    const message = 'message' in err ? String(err.message) : '';
+    if (
+      name === 'MongooseError' ||
+      name === 'MongoNetworkError' ||
+      name === 'MongoServerSelectionError' ||
+      message.includes('buffering timed out')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+// Escapes special regex characters before using user search text in a MongoDB $regex query.
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function validatePatientInput(raw: unknown): { ok: true; data: PatientInput } | { ok: false; error: string } {
@@ -143,6 +188,50 @@ async function startServer() {
     }
   });
 
+  // Returns summary counts, cleaning breakdown, and feature distributions from the real Kaggle CSV.
+  app.get('/api/dataset', (_req, res) => {
+    try {
+      const summary = getDatasetSummary();
+      res.json(summary);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to load dataset summary.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Returns a paginated 10-row preview from the cleaned dataset (never all 70,000 rows at once).
+  app.get('/api/dataset/preview', (req, res) => {
+    const rawPage = Number(req.query.page);
+    const rawPageSize = Number(req.query.pageSize);
+    const search = typeof req.query.search === 'string' ? req.query.search.slice(0, 50) : '';
+
+    const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+    const pageSize =
+      Number.isFinite(rawPageSize) && rawPageSize > 0
+        ? Math.min(25, Math.floor(rawPageSize))
+        : 10;
+
+    try {
+      const preview = getDatasetPreview({ page, pageSize, search });
+      res.json(preview);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to load dataset preview.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Computes (once) and caches Permutation Feature Importance on the held-out test dataset.
+  app.get('/api/explainability', (_req, res) => {
+    try {
+      const importance = getFeatureImportance();
+      res.json(importance);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to compute feature importance.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  // Runs ANN inference using strictly the 11 clinical/lifestyle features (never personName metadata).
   app.post('/api/predict', (req, res) => {
     const body = req.body as Partial<PatientInput>;
     const requiredFields: (keyof PatientInput)[] = [
@@ -181,6 +270,7 @@ async function startServer() {
     }
   });
 
+  // Explicitly saves a prediction record (with optional personName metadata) to MongoDB or fallback store.
   app.post('/api/history', async (req, res) => {
     if (!isPlainObject(req.body)) {
       return res.status(400).json({ error: 'Request body must be a JSON object.' });
@@ -209,6 +299,20 @@ async function startServer() {
       predictionTimestamp = parsed;
     }
 
+    let personName: string | undefined;
+    if (req.body.personName !== undefined && req.body.personName !== null) {
+      if (typeof req.body.personName !== 'string') {
+        return res.status(400).json({ error: 'personName must be a string.' });
+      }
+      const trimmedName = req.body.personName.trim();
+      if (trimmedName.length > 80) {
+        return res.status(400).json({ error: 'Person name must be 80 characters or fewer.' });
+      }
+      if (trimmedName.length > 0) {
+        personName = trimmedName;
+      }
+    }
+
     const class1 = Math.min(1, Math.max(0, probability));
     const class0 = 1 - class1;
     const predictedProb = predicted === 1 ? class1 : class0;
@@ -220,29 +324,51 @@ async function startServer() {
       recordsAfterCleaning = undefined;
     }
 
+    const recordPayload = {
+      predictionId: crypto.randomUUID(),
+      ...(personName !== undefined ? { personName } : {}),
+      inputFeatures: inputValidation.data,
+      predictedClass: predicted as 0 | 1,
+      classProbabilities: {
+        class0,
+        class1,
+        predicted: predictedProb,
+      },
+      predictionTimestamp,
+      modelInfo: {
+        modelType: 'ANN (MLPClassifier 32, 16 + StandardScaler)',
+        threshold: 0.5,
+        dataset: 'cardio_train_21a705d2.csv',
+        targetColumn: 'cardio (0 / 1)',
+        ...(recordsAfterCleaning !== undefined ? { recordsAfterCleaning } : {}),
+      },
+    };
+
+    const saveInMemory = (): PredictionHistoryDTO => {
+      const dto: PredictionHistoryDTO = {
+        ...recordPayload,
+        predictionTimestamp: predictionTimestamp.toISOString(),
+        savedAt: new Date().toISOString(),
+      };
+      inMemoryHistory.unshift(dto);
+      return dto;
+    };
+
+    if (!isMongoConfigured()) {
+      warnMongoFallback('MONGODB_URI not set');
+      return res.status(201).json({ item: saveInMemory() });
+    }
+
     try {
       await connectToMongo();
-      const created = await PredictionHistoryModel.create({
-        predictionId: crypto.randomUUID(),
-        inputFeatures: inputValidation.data,
-        predictedClass: predicted,
-        classProbabilities: {
-          class0,
-          class1,
-          predicted: predictedProb,
-        },
-        predictionTimestamp,
-        modelInfo: {
-          modelType: 'ANN (MLPClassifier 32, 16 + StandardScaler)',
-          threshold: 0.5,
-          dataset: 'cardio_train_21a705d2.csv',
-          targetColumn: 'cardio (0 / 1)',
-          ...(recordsAfterCleaning !== undefined ? { recordsAfterCleaning } : {}),
-        },
-      });
+      const created = await PredictionHistoryModel.create(recordPayload);
 
       return res.status(201).json({ item: toPredictionHistoryDTO(created.toObject()) });
     } catch (err) {
+      if (isDatabaseOfflineError(err)) {
+        warnMongoFallback(err);
+        return res.status(201).json({ item: saveInMemory() });
+      }
       return handleHistoryError(res, err);
     }
   });
@@ -250,10 +376,35 @@ async function startServer() {
   app.get('/api/history', async (req, res) => {
     const rawLimit = Number(req.query.limit);
     const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(100, Math.floor(rawLimit)) : 50;
+    const rawSearch = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 80) : '';
+    const searchLower = rawSearch.toLowerCase();
+
+    const filterInMemory = () => {
+      const matched = searchLower
+        ? inMemoryHistory.filter((item) =>
+            (item.personName ?? '').toLowerCase().includes(searchLower)
+          )
+        : inMemoryHistory;
+      return matched.slice(0, limit);
+    };
+
+    if (!isMongoConfigured()) {
+      warnMongoFallback('MONGODB_URI not set');
+      return res.json({ items: filterInMemory() });
+    }
+
+    const mongoFilter = rawSearch
+      ? {
+          personName: {
+            $regex: escapeRegex(rawSearch),
+            $options: 'i',
+          },
+        }
+      : {};
 
     try {
       await connectToMongo();
-      const docs = await PredictionHistoryModel.find({})
+      const docs = await PredictionHistoryModel.find(mongoFilter)
         .sort({ predictionTimestamp: -1, createdAt: -1 })
         .limit(limit)
         .lean();
@@ -262,6 +413,10 @@ async function startServer() {
         items: docs.map((doc) => toPredictionHistoryDTO(doc)),
       });
     } catch (err) {
+      if (isDatabaseOfflineError(err)) {
+        warnMongoFallback(err);
+        return res.json({ items: filterInMemory() });
+      }
       return handleHistoryError(res, err);
     }
   });
@@ -272,6 +427,16 @@ async function startServer() {
       return res.status(400).json({ error: 'Invalid predictionId format.' });
     }
 
+    const findInMemory = () => inMemoryHistory.find((item) => item.predictionId === id);
+
+    if (!isMongoConfigured()) {
+      const item = findInMemory();
+      if (!item) {
+        return res.status(404).json({ error: 'Saved prediction not found.' });
+      }
+      return res.json({ item });
+    }
+
     try {
       await connectToMongo();
       const doc = await PredictionHistoryModel.findOne({ predictionId: id }).lean();
@@ -280,6 +445,14 @@ async function startServer() {
       }
       return res.json({ item: toPredictionHistoryDTO(doc) });
     } catch (err) {
+      if (isDatabaseOfflineError(err)) {
+        warnMongoFallback(err);
+        const item = findInMemory();
+        if (!item) {
+          return res.status(404).json({ error: 'Saved prediction not found.' });
+        }
+        return res.json({ item });
+      }
       return handleHistoryError(res, err);
     }
   });
@@ -290,6 +463,20 @@ async function startServer() {
       return res.status(400).json({ error: 'Invalid predictionId format.' });
     }
 
+    const deleteInMemory = () => {
+      const idx = inMemoryHistory.findIndex((item) => item.predictionId === id);
+      if (idx === -1) return false;
+      inMemoryHistory.splice(idx, 1);
+      return true;
+    };
+
+    if (!isMongoConfigured()) {
+      if (!deleteInMemory()) {
+        return res.status(404).json({ error: 'Saved prediction not found.' });
+      }
+      return res.json({ deleted: true, predictionId: id });
+    }
+
     try {
       await connectToMongo();
       const deleted = await PredictionHistoryModel.findOneAndDelete({ predictionId: id }).lean();
@@ -298,10 +485,36 @@ async function startServer() {
       }
       return res.json({ deleted: true, predictionId: id });
     } catch (err) {
+      if (isDatabaseOfflineError(err)) {
+        warnMongoFallback(err);
+        if (!deleteInMemory()) {
+          return res.status(404).json({ error: 'Saved prediction not found.' });
+        }
+        return res.json({ deleted: true, predictionId: id });
+      }
       return handleHistoryError(res, err);
     }
   });
 
+  app.use(
+    (
+      err: unknown,
+      req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (isDatabaseOfflineError(err)) {
+        warnMongoFallback(err);
+        if (req.method === 'GET') {
+          return res.json(req.path.endsWith('s') || req.path.endsWith('s/') ? [] : {});
+        }
+        return res.status(503).json({ error: 'Service temporarily unavailable (database offline)' });
+      }
+      return next(err);
+    }
+  );
+
+  // In development, Vite serves React + client routes via middleware; in production, Express serves dist/.
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

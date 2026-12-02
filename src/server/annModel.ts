@@ -134,6 +134,8 @@ interface DatasetRow {
   label: 0 | 1;
 }
 
+// Deterministic PRNG (Mulberry32) so dataset splitting, weight initialization,
+// and mini-batch shuffling produce repeatable results across server restarts.
 function createRng(seed: number) {
   let state = seed >>> 0;
   return () => {
@@ -144,6 +146,8 @@ function createRng(seed: number) {
   };
 }
 
+// Box-Muller transform: converts uniform [0,1) random numbers into a normal distribution
+// for neural network weight initialization.
 function normalSample(rng: () => number, mean: number, std: number): number {
   const u1 = Math.max(1e-12, rng());
   const u2 = rng();
@@ -151,6 +155,7 @@ function normalSample(rng: () => number, mean: number, std: number): number {
   return mean + z * std;
 }
 
+// Numerically stable Sigmoid activation for the output neuron (maps score to 0..1 probability).
 function sigmoid(x: number): number {
   if (x >= 0) {
     const z = Math.exp(-x);
@@ -160,6 +165,7 @@ function sigmoid(x: number): number {
   return z / (1 + z);
 }
 
+// ReLU activation used in both hidden layers (32 and 16 neurons).
 function relu(x: number): number {
   return x > 0 ? x : 0;
 }
@@ -204,6 +210,10 @@ export interface CleaningBreakdown {
   };
 }
 
+/**
+ * Reads the semicolon-delimited Kaggle CSV, validates column schema and clinical ranges,
+ * converts age from days to years, and removes noisy/impossible records.
+ */
 function loadAndCleanCardioDataset(csvPath = DEFAULT_DATASET_PATH): {
   rows: DatasetRow[];
   stats: CleaningBreakdown;
@@ -350,6 +360,10 @@ function loadAndCleanCardioDataset(csvPath = DEFAULT_DATASET_PATH): {
   };
 }
 
+/**
+ * Splits rows into 80% training and 20% held-out test sets while keeping the same
+ * proportion of Class 0 and Class 1 records in both splits (stratified split).
+ */
 function stratifiedTrainTestSplit(rows: DatasetRow[], testRatio = 0.2, seed = 42) {
   const rng = createRng(seed);
   const class0 = rows.filter((r) => r.label === 0);
@@ -376,6 +390,10 @@ function stratifiedTrainTestSplit(rows: DatasetRow[], testRatio = 0.2, seed = 42
   return { train, test };
 }
 
+/**
+ * Z-score feature scaler: transforms each feature to (value - mean) / std.
+ * Fitted ONLY on the training split so test data never leaks into scaling statistics.
+ */
 class StandardScaler {
   private means: number[] = [];
   private stds: number[] = [];
@@ -441,7 +459,8 @@ function createDenseLayer(inDim: number, outDim: number, rng: () => number, heSc
   };
 }
 
-// Replicates scikit-learn Pipeline([('scaler', StandardScaler()), ('ann', MLPClassifier(hidden_layer_sizes=(32,16), max_iter=250, early_stopping=True, random_state=42))])
+// 3-layer Artificial Neural Network pipeline:
+// StandardScaler -> Dense(11 -> 32, ReLU) -> Dense(32 -> 16, ReLU) -> Dense(16 -> 1, Sigmoid)
 class CardioAnnPipeline {
   private scaler = new StandardScaler();
   private l1: DenseLayer;
@@ -460,6 +479,7 @@ class CardioAnnPipeline {
   private z2Buf = new Float64Array(16);
   private a2Buf = new Float64Array(16);
 
+  // Computes forward pass for one scaled 11-feature sample and returns intermediate activations.
   private forwardSingle(x: number[]) {
     const z1 = this.z1Buf;
     const a1 = this.a1Buf;
@@ -492,6 +512,8 @@ class CardioAnnPipeline {
     return { z1, a1, z2, a2, yHat };
   }
 
+  // Trains the ANN using mini-batch Adam optimization (binary cross-entropy + L2 weight decay)
+  // and stops early if validation loss stops improving for 10 consecutive epochs.
   fit(rawX: number[][], y: number[], maxIter = 250, seed = 42): void {
     this.scaler.fit(rawX);
     const X = this.scaler.transform(rawX);
@@ -650,6 +672,7 @@ class CardioAnnPipeline {
   }
 }
 
+// Computes ROC-AUC by sorting predictions descending and integrating TPR vs FPR with the trapezoidal rule.
 function computeRocAuc(yTrue: number[], yScores: number[]): number {
   const pairs = yTrue.map((y, idx) => ({ y, score: yScores[idx] })).sort((a, b) => b.score - a.score);
   const positives = yTrue.filter((y) => y === 1).length;
@@ -790,6 +813,7 @@ function downsampleCurve<T>(
   return selectedIndices.map((idx) => points[idx]);
 }
 
+// Evaluates the trained pipeline on the 20% held-out test split at classification threshold 0.50.
 function evaluateModel(pipeline: CardioAnnPipeline, testRows: DatasetRow[], totalRecords: number): ModelMetrics {
   const X_test = testRows.map((r) => r.features);
   const y_test = testRows.map((r) => r.label);
@@ -853,6 +877,7 @@ let cachedFeatureImportance: FeatureImportanceResponse | null = null;
 let cachedDatasetSummary: DatasetSummaryResponse | null = null;
 let cachedInitError: Error | null = null;
 
+// Lazily trains and caches the ANN model once per server process so predictions are fast.
 function ensureModelReady(): {
   pipeline: CardioAnnPipeline;
   metrics: ModelMetrics;
@@ -957,6 +982,11 @@ const FEATURE_META: Array<{
   { index: 10, feature: 'active', label: 'Physical Activity', type: 'Categorical' },
 ];
 
+/**
+ * Permutation Feature Importance on the 20% held-out test split (never training data).
+ * For each of the 11 features, shuffles that column 5 times and measures how much
+ * test ROC-AUC and accuracy drop. Cached once computed to avoid repeating work.
+ */
 export function getFeatureImportance(): FeatureImportanceResponse {
   if (cachedFeatureImportance) {
     return cachedFeatureImportance;
@@ -1272,3 +1302,123 @@ export function getDatasetSummary(): DatasetSummaryResponse {
 
   return cachedDatasetSummary;
 }
+
+export interface DatasetPreviewRow {
+  rowNumber: number;
+  age: number;
+  gender: number;
+  height: number;
+  weight: number;
+  ap_hi: number;
+  ap_lo: number;
+  cholesterol: number;
+  gluc: number;
+  smoke: number;
+  alco: number;
+  active: number;
+  cardio: 0 | 1;
+}
+
+export interface DatasetPreviewResponse {
+  page: number;
+  pageSize: number;
+  totalRecords: number;
+  totalPages: number;
+  rows: DatasetPreviewRow[];
+}
+
+// Converts one internal DatasetRow into a named row object for the preview table.
+function toPreviewRow(row: DatasetRow, rowNumber: number): DatasetPreviewRow {
+  const [age, gender, height, weight, ap_hi, ap_lo, cholesterol, gluc, smoke, alco, active] =
+    row.features;
+
+  return {
+    rowNumber,
+    age,
+    gender,
+    height,
+    weight,
+    ap_hi,
+    ap_lo,
+    cholesterol,
+    gluc,
+    smoke,
+    alco,
+    active,
+    cardio: row.label,
+  };
+}
+
+// Returns a small paginated slice (default 10 rows) from the actual cleaned dataset.
+export function getDatasetPreview(options: {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+}): DatasetPreviewResponse {
+  const { dataset } = ensureModelReady();
+
+  const rawPageSize = options.pageSize ?? 10;
+  const pageSize = Math.min(25, Math.max(1, Math.floor(rawPageSize)));
+  const search = (options.search ?? '').trim().toLowerCase();
+
+  let matchedRows: DatasetPreviewRow[] = [];
+
+  if (!search) {
+    // Fast path: slice only the requested page when no search filter is active.
+    const totalRecords = dataset.length;
+    const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
+    const page = Math.min(totalPages, Math.max(1, Math.floor(options.page ?? 1)));
+    const startIndex = (page - 1) * pageSize;
+    const endIndex = Math.min(totalRecords, startIndex + pageSize);
+
+    for (let i = startIndex; i < endIndex; i++) {
+      matchedRows.push(toPreviewRow(dataset[i], i + 1));
+    }
+
+    return {
+      page,
+      pageSize,
+      totalRecords,
+      totalPages,
+      rows: matchedRows,
+    };
+  }
+
+  // Filter rows in simple, readable fashion when a search query is entered.
+  const allMatches: DatasetPreviewRow[] = [];
+  for (let i = 0; i < dataset.length; i++) {
+    const preview = toPreviewRow(dataset[i], i + 1);
+    const genderText = preview.gender === 1 ? 'female' : 'male';
+    const cardioText = preview.cardio === 1 ? 'disease present' : 'no disease';
+
+    const matches =
+      String(preview.rowNumber).includes(search) ||
+      String(preview.age).includes(search) ||
+      String(preview.ap_hi).includes(search) ||
+      String(preview.ap_lo).includes(search) ||
+      String(preview.weight).includes(search) ||
+      String(preview.height).includes(search) ||
+      `${preview.ap_hi}/${preview.ap_lo}`.includes(search) ||
+      genderText.includes(search) ||
+      cardioText.includes(search);
+
+    if (matches) {
+      allMatches.push(preview);
+    }
+  }
+
+  const totalRecords = allMatches.length;
+  const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
+  const page = Math.min(totalPages, Math.max(1, Math.floor(options.page ?? 1)));
+  const startIndex = (page - 1) * pageSize;
+  matchedRows = allMatches.slice(startIndex, startIndex + pageSize);
+
+  return {
+    page,
+    pageSize,
+    totalRecords,
+    totalPages,
+    rows: matchedRows,
+  };
+}
+

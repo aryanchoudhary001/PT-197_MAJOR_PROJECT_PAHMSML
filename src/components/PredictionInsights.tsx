@@ -23,6 +23,7 @@ interface PredictionInsightsProps {
   result: PredictionOutput;
   input: SubmittedPatientFeatures;
   timestamp: string;
+  personName?: string;
   onSavePrediction?: () => void;
   savingPrediction?: boolean;
   savedPredictionId?: string | null;
@@ -45,12 +46,14 @@ export function PredictionInsights({
   result,
   input,
   timestamp,
+  personName,
   onSavePrediction,
   savingPrediction = false,
   savedPredictionId = null,
   saveError = null,
 }: PredictionInsightsProps) {
   const [showTechnical, setShowTechnical] = useState(false);
+  const trimmedPersonName = personName?.trim() ?? '';
 
   const class1Prob = Math.min(1, Math.max(0, result.probability));
   const class0Prob = 1 - class1Prob;
@@ -163,6 +166,12 @@ export function PredictionInsights({
           </h3>
           <p className="mt-1 text-sm text-slate-600">
             Dataset-based model classification for your entered health parameters
+            {trimmedPersonName ? (
+              <>
+                {' · '}
+                <span className="font-medium text-[#0F172A]">Label: {trimmedPersonName}</span>
+              </>
+            ) : null}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">

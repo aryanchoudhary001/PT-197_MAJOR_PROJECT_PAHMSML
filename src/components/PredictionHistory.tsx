@@ -1,7 +1,9 @@
+import { useMemo, useState } from 'react';
 import type { SubmittedPatientFeatures } from './PredictionInsights';
 
 export interface SavedPredictionRecord {
   predictionId: string;
+  personName?: string;
   inputFeatures: SubmittedPatientFeatures;
   predictedClass: 0 | 1;
   classProbabilities: {
@@ -34,6 +36,7 @@ interface PredictionHistoryProps {
   onCloseDetail: () => void;
   onDelete: (predictionId: string) => void;
   onDismissSuccess: () => void;
+  onExplain?: (predictionId: string) => void;
 }
 
 const LEVEL_LABELS: Record<1 | 2 | 3, string> = {
@@ -69,8 +72,18 @@ export function PredictionHistory({
   onCloseDetail,
   onDelete,
   onDismissSuccess,
+  onExplain,
 }: PredictionHistoryProps) {
+  const [searchQuery, setSearchQuery] = useState('');
   const isUnconfigured = errorCode === 'MONGODB_NOT_CONFIGURED';
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+
+  const filteredItems = useMemo(() => {
+    if (!normalizedSearch) return items;
+    return items.filter((item) =>
+      (item.personName ?? '').toLowerCase().includes(normalizedSearch)
+    );
+  }, [items, normalizedSearch]);
 
   return (
     <section
@@ -99,6 +112,40 @@ export function PredictionHistory({
         >
           {loading ? 'Refreshing...' : 'Refresh history'}
         </button>
+      </div>
+
+      {/* Search by Person Name */}
+      <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full sm:max-w-sm">
+          <label htmlFor="history-search-name" className="sr-only">
+            Search saved predictions by person name
+          </label>
+          <input
+            id="history-search-name"
+            type="search"
+            maxLength={80}
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search by person name..."
+            className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-[#0F172A] placeholder:text-slate-400 focus:border-[#DC2626] focus:outline-none"
+          />
+        </div>
+        <div className="flex items-center gap-3 text-xs text-slate-500 tabular-nums">
+          {normalizedSearch && (
+            <>
+              <span>
+                Showing {filteredItems.length} of {items.length} saved records
+              </span>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="cursor-pointer font-medium text-[#DC2626] hover:underline"
+              >
+                Clear search
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {successMessage && (
@@ -154,9 +201,24 @@ export function PredictionHistory({
         </div>
       )}
 
-      {items.length > 0 && (
+      {!loading && !error && items.length > 0 && filteredItems.length === 0 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
+          <span>
+            No saved predictions matching &ldquo;{searchQuery.trim()}&rdquo;.
+          </span>
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            className="cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Clear search
+          </button>
+        </div>
+      )}
+
+      {filteredItems.length > 0 && (
         <div className="mt-4 space-y-3">
-          {items.map((item) => {
+          {filteredItems.map((item) => {
             const isClass1 = item.predictedClass === 1;
             const predictedPct = (item.classProbabilities.predicted * 100).toFixed(1);
             const class1Pct = (item.classProbabilities.class1 * 100).toFixed(1);
@@ -171,6 +233,15 @@ export function PredictionHistory({
               >
                 <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
                   <div className="min-w-0 flex-1">
+                    <div className="mb-2 flex flex-wrap items-baseline gap-2">
+                      <span className="text-sm font-semibold text-[#0F172A]">
+                        {item.personName ? item.personName : 'Unnamed Record'}
+                      </span>
+                      {!item.personName && (
+                        <span className="text-xs text-slate-400">No person name provided</span>
+                      )}
+                    </div>
+
                     <div className="flex flex-wrap items-center gap-2.5">
                       <span
                         className={`inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold ${
@@ -235,7 +306,17 @@ export function PredictionHistory({
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {onExplain && (
+                      <button
+                        type="button"
+                        onClick={() => onExplain(item.predictionId)}
+                        disabled={isDeleting}
+                        className="cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition hover:bg-slate-50 disabled:opacity-60"
+                      >
+                        Explain
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onViewDetail(item.predictionId)}
@@ -287,6 +368,13 @@ export function PredictionHistory({
               >
                 Close
               </button>
+            </div>
+
+            <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs">
+              <span className="text-slate-600">Person Name: </span>
+              <span className="font-semibold text-[#0F172A]">
+                {selectedItem.personName ? selectedItem.personName : 'Not provided'}
+              </span>
             </div>
 
             <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">

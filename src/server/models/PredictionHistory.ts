@@ -30,6 +30,7 @@ export interface PredictionHistoryModelInfo {
 
 export interface PredictionHistoryAttrs {
   predictionId: string;
+  personName?: string;
   inputFeatures: PredictionHistoryInputFeatures;
   predictedClass: 0 | 1;
   classProbabilities: PredictionHistoryClassProbabilities;
@@ -39,6 +40,7 @@ export interface PredictionHistoryAttrs {
 
 export interface PredictionHistoryDTO {
   predictionId: string;
+  personName?: string;
   inputFeatures: PredictionHistoryInputFeatures;
   predictedClass: 0 | 1;
   classProbabilities: PredictionHistoryClassProbabilities;
@@ -93,6 +95,14 @@ const predictionHistorySchema = new Schema<PredictionHistoryAttrs>(
       index: true,
       trim: true,
     },
+    // Optional metadata label entered by the user; kept separate from the 11 ANN features.
+    personName: {
+      type: String,
+      required: false,
+      trim: true,
+      maxlength: 80,
+      index: true,
+    },
     inputFeatures: {
       type: inputFeaturesSchema,
       required: true,
@@ -131,11 +141,16 @@ export const PredictionHistoryModel =
   (mongoose.models.PredictionHistory as mongoose.Model<PredictionHistoryAttrs> | undefined) ??
   mongoose.model<PredictionHistoryAttrs>('PredictionHistory', predictionHistorySchema);
 
+// Converts a Mongoose record (including older records without personName) into a clean API DTO.
 export function toPredictionHistoryDTO(
   doc: PredictionHistoryAttrs & { createdAt?: Date }
 ): PredictionHistoryDTO {
+  const trimmedPersonName =
+    typeof doc.personName === 'string' ? doc.personName.trim().slice(0, 80) : '';
+
   return {
     predictionId: doc.predictionId,
+    ...(trimmedPersonName ? { personName: trimmedPersonName } : {}),
     inputFeatures: doc.inputFeatures,
     predictedClass: doc.predictedClass,
     classProbabilities: doc.classProbabilities,
