@@ -8,18 +8,18 @@ import {
 interface PredictPageProps {
   personName: string;
   setPersonName: (val: string) => void;
-  age: number;
-  setAge: (val: number) => void;
+  age: string;
+  setAge: (val: string) => void;
   gender: 1 | 2;
   setGender: (val: 1 | 2) => void;
-  height: number;
-  setHeight: (val: number) => void;
-  weight: number;
-  setWeight: (val: number) => void;
-  apHi: number;
-  setApHi: (val: number) => void;
-  apLo: number;
-  setApLo: (val: number) => void;
+  height: string;
+  setHeight: (val: string) => void;
+  weight: string;
+  setWeight: (val: string) => void;
+  apHi: string;
+  setApHi: (val: string) => void;
+  apLo: string;
+  setApLo: (val: string) => void;
   cholesterol: 1 | 2 | 3;
   setCholesterol: (val: 1 | 2 | 3) => void;
   gluc: 1 | 2 | 3;
@@ -81,6 +81,7 @@ export function PredictPage({
   return (
     <div>
       <form
+        noValidate
         onSubmit={onSubmit}
         className="rounded-xl border border-slate-200 bg-white p-6"
       >
@@ -111,15 +112,17 @@ export function PredictPage({
           <div className="space-y-4">
             <div>
               <label htmlFor="age" className="mb-1.5 block text-sm font-medium text-slate-800">
-                Age (years)
+                Age (years) <span className="text-xs font-normal text-slate-500">(18–100)</span>
               </label>
               <input
                 id="age"
                 type="number"
+                inputMode="numeric"
                 min={18}
                 max={100}
+                step={1}
                 value={age}
-                onChange={(e) => setAge(Number(e.target.value))}
+                onChange={(e) => setAge(e.target.value)}
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm tabular-nums focus:border-[#DC2626] focus:bg-white focus:outline-none"
               />
             </div>
@@ -141,30 +144,34 @@ export function PredictPage({
 
             <div>
               <label htmlFor="height" className="mb-1.5 block text-sm font-medium text-slate-800">
-                Height (cm)
+                Height (cm) <span className="text-xs font-normal text-slate-500">(100–230)</span>
               </label>
               <input
                 id="height"
                 type="number"
+                inputMode="numeric"
                 min={100}
                 max={230}
+                step={1}
                 value={height}
-                onChange={(e) => setHeight(Number(e.target.value))}
+                onChange={(e) => setHeight(e.target.value)}
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm tabular-nums focus:border-[#DC2626] focus:bg-white focus:outline-none"
               />
             </div>
 
             <div>
               <label htmlFor="weight" className="mb-1.5 block text-sm font-medium text-slate-800">
-                Weight (kg)
+                Weight (kg) <span className="text-xs font-normal text-slate-500">(30–250)</span>
               </label>
               <input
                 id="weight"
                 type="number"
+                inputMode="decimal"
                 min={30}
                 max={250}
+                step="any"
                 value={weight}
-                onChange={(e) => setWeight(Number(e.target.value))}
+                onChange={(e) => setWeight(e.target.value)}
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm tabular-nums focus:border-[#DC2626] focus:bg-white focus:outline-none"
               />
             </div>
@@ -173,30 +180,34 @@ export function PredictPage({
           <div className="space-y-4">
             <div>
               <label htmlFor="ap_hi" className="mb-1.5 block text-sm font-medium text-slate-800">
-                Systolic BP (mmHg)
+                Systolic BP (mmHg) <span className="text-xs font-normal text-slate-500">(70–250)</span>
               </label>
               <input
                 id="ap_hi"
                 type="number"
+                inputMode="numeric"
                 min={70}
                 max={250}
+                step={1}
                 value={apHi}
-                onChange={(e) => setApHi(Number(e.target.value))}
+                onChange={(e) => setApHi(e.target.value)}
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm tabular-nums focus:border-[#DC2626] focus:bg-white focus:outline-none"
               />
             </div>
 
             <div>
               <label htmlFor="ap_lo" className="mb-1.5 block text-sm font-medium text-slate-800">
-                Diastolic BP (mmHg)
+                Diastolic BP (mmHg) <span className="text-xs font-normal text-slate-500">(40–150)</span>
               </label>
               <input
                 id="ap_lo"
                 type="number"
+                inputMode="numeric"
                 min={40}
                 max={150}
+                step={1}
                 value={apLo}
-                onChange={(e) => setApLo(Number(e.target.value))}
+                onChange={(e) => setApLo(e.target.value)}
                 className="w-full rounded-md border border-slate-300 bg-slate-50 px-3 py-2 text-sm tabular-nums focus:border-[#DC2626] focus:bg-white focus:outline-none"
               />
             </div>
@@ -286,7 +297,7 @@ export function PredictPage({
           <button
             type="submit"
             disabled={loading}
-            className="cursor-pointer rounded-md bg-[#DC2626] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#B91C1C] disabled:opacity-60"
+            className="cursor-pointer rounded-md bg-[#DC2626] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#B91C1C] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {loading ? 'Predicting...' : 'Predict cardiovascular disease class'}
           </button>

@@ -23,6 +23,10 @@ export class DatabaseConnectionError extends Error {
 // Reused across requests so concurrent API calls share one Mongoose connection pool.
 let connectionPromise: Promise<typeof mongoose> | null = null;
 
+mongoose.connection.on('disconnected', () => {
+  connectionPromise = null;
+});
+
 function safeEncodeComponent(value: string): string {
   try {
     const decoded = decodeURIComponent(value);
@@ -111,6 +115,11 @@ export async function connectToMongo(): Promise<typeof mongoose> {
 
   if (mongoose.connection.readyState === 1) {
     return mongoose;
+  }
+
+  // If a previous connection dropped (readyState === 0), clear any stale resolved promise.
+  if (mongoose.connection.readyState === 0) {
+    connectionPromise = null;
   }
 
   if (!connectionPromise) {

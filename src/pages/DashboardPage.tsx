@@ -1,30 +1,17 @@
-import { useEffect, useState, type MouseEvent } from 'react';
+import type { MouseEvent } from 'react';
 import type { SavedPredictionRecord } from '../components/PredictionHistory';
+import type { DatasetSummaryData } from './DatasetExplorerPage';
 import type { EvaluationMetricsData } from './EvaluationPage';
-
-interface DatasetSummaryOverview {
-  datasetFile: string;
-  rawRows: number;
-  cleanedRows: number;
-  removedRows: number;
-  split: {
-    trainRows: number;
-    testRows: number;
-  };
-  targetDistribution: {
-    class0Count: number;
-    class1Count: number;
-    class0Pct: number;
-    class1Pct: number;
-  };
-  numericStats: Array<{ feature: string }>;
-  categoricalStats: Array<{ feature: string }>;
-}
 
 interface DashboardPageProps {
   metrics: EvaluationMetricsData | null;
   metricsLoading: boolean;
   metricsError: string | null;
+  onRetryMetrics?: () => void;
+  datasetInfo: DatasetSummaryData | null;
+  datasetLoading: boolean;
+  datasetError: string | null;
+  onRetryDataset?: () => void;
   historyItems: SavedPredictionRecord[];
   historyLoading: boolean;
   historyError: string | null;
@@ -80,48 +67,16 @@ export function DashboardPage({
   metrics,
   metricsLoading,
   metricsError,
+  onRetryMetrics,
+  datasetInfo,
+  datasetLoading,
+  datasetError,
+  onRetryDataset,
   historyItems,
   historyLoading,
   historyError,
   onNavigate,
 }: DashboardPageProps) {
-  const [datasetInfo, setDatasetInfo] = useState<DatasetSummaryOverview | null>(null);
-  const [datasetLoading, setDatasetLoading] = useState(true);
-  const [datasetError, setDatasetError] = useState<string | null>(null);
-
-  // Load real dataset overview counts from /api/dataset (cached on the server).
-  useEffect(() => {
-    let cancelled = false;
-    setDatasetLoading(true);
-    setDatasetError(null);
-
-    fetch('/api/dataset')
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error('Failed to load dataset summary.');
-        }
-        return (await res.json()) as DatasetSummaryOverview;
-      })
-      .then((data) => {
-        if (!cancelled) {
-          setDatasetInfo(data);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setDatasetError('Unable to load dataset summary.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setDatasetLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   function handleLinkClick(e: MouseEvent<HTMLAnchorElement>, path: string) {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
@@ -298,7 +253,18 @@ export function DashboardPage({
           )}
 
           {metricsError && !metrics && (
-            <p className="mt-4 text-sm text-red-900">No data available</p>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-red-900">
+              <span>{metricsError}</span>
+              {onRetryMetrics && (
+                <button
+                  type="button"
+                  onClick={onRetryMetrics}
+                  className="cursor-pointer rounded-md border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-900 hover:bg-red-50"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
           )}
 
           {metrics && (
@@ -366,7 +332,18 @@ export function DashboardPage({
             )}
 
             {datasetError && !datasetInfo && (
-              <p className="mt-4 text-sm text-red-900">No data available</p>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-red-900">
+                <span>{datasetError}</span>
+                {onRetryDataset && (
+                  <button
+                    type="button"
+                    onClick={onRetryDataset}
+                    className="cursor-pointer rounded-md border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-900 hover:bg-red-50"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
             )}
 
             {datasetInfo && (

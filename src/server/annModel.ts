@@ -176,10 +176,19 @@ function clamp(v: number, min: number, max: number): number {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DEFAULT_DATASET_PATH = path.resolve(
-  __dirname,
-  '../../public/assets/aistudio/cardio_train_21a705d2.csv'
-);
+
+function resolveDefaultDatasetPath(): string {
+  const relativeToModule = path.resolve(
+    __dirname,
+    '../../public/assets/aistudio/cardio_train_21a705d2.csv'
+  );
+  if (fs.existsSync(relativeToModule)) {
+    return relativeToModule;
+  }
+  return path.resolve(process.cwd(), 'public/assets/aistudio/cardio_train_21a705d2.csv');
+}
+
+const DEFAULT_DATASET_PATH = resolveDefaultDatasetPath();
 
 const REQUIRED_COLUMNS = [
   'id',

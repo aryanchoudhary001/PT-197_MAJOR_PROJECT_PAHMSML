@@ -48,8 +48,8 @@ function ClassBreakdownBarChart({
   const maxTotal = Math.max(1, ...buckets.map((b) => b.total));
 
   const chartWidth = 480;
-  const chartHeight = 250;
-  const margin = { top: 20, right: 16, bottom: 44, left: 54 };
+  const chartHeight = 258;
+  const margin = { top: 28, right: 16, bottom: 44, left: 54 };
   const plotWidth = chartWidth - margin.left - margin.right;
   const plotHeight = chartHeight - margin.top - margin.bottom;
 

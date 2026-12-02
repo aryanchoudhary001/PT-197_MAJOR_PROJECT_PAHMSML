@@ -55,7 +55,8 @@ export function PredictionInsights({
   const [showTechnical, setShowTechnical] = useState(false);
   const trimmedPersonName = personName?.trim() ?? '';
 
-  const class1Prob = Math.min(1, Math.max(0, result.probability));
+  const rawProbability = Number.isFinite(result.probability) ? result.probability : 0;
+  const class1Prob = Math.min(1, Math.max(0, rawProbability));
   const class0Prob = 1 - class1Prob;
   const isClass1 = result.predicted === 1;
 
@@ -404,7 +405,7 @@ export function PredictionInsights({
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2.5">
                     <dt className="text-slate-600">Dataset filename</dt>
-                    <dd className="font-mono font-medium text-[#0F172A]">cardio_train.csv</dd>
+                    <dd className="font-mono font-medium text-[#0F172A]">cardio_train_21a705d2.csv</dd>
                   </div>
                   <div className="flex items-center justify-between gap-4 py-2.5">
                     <dt className="text-slate-600">Target column</dt>

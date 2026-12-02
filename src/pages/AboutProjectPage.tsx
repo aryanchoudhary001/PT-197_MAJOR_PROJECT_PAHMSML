@@ -1,30 +1,15 @@
-import { useEffect, useState } from 'react';
+import type { DatasetSummaryData } from './DatasetExplorerPage';
 import type { EvaluationMetricsData } from './EvaluationPage';
-
-interface DatasetOverviewData {
-  datasetFile: string;
-  rawRows: number;
-  cleanedRows: number;
-  removedRows: number;
-  cleaningReasons: {
-    malformedOrNonNumeric: number;
-    invalidCategoryOrTarget: number;
-    invalidAge: number;
-    invalidHeightOrWeight: number;
-    invalidBloodPressure: number;
-  };
-  split: {
-    trainRows: number;
-    testRows: number;
-  };
-  numericStats: Array<{ feature: string }>;
-  categoricalStats: Array<{ feature: string }>;
-}
 
 interface AboutProjectPageProps {
   metrics: EvaluationMetricsData | null;
   metricsLoading: boolean;
   metricsError: string | null;
+  onRetryMetrics?: () => void;
+  datasetInfo: DatasetSummaryData | null;
+  datasetLoading: boolean;
+  datasetError: string | null;
+  onRetryDataset?: () => void;
   onNavigate: (path: string) => void;
 }
 
@@ -137,45 +122,13 @@ export function AboutProjectPage({
   metrics,
   metricsLoading,
   metricsError,
+  onRetryMetrics,
+  datasetInfo,
+  datasetLoading,
+  datasetError,
+  onRetryDataset,
   onNavigate,
 }: AboutProjectPageProps) {
-  const [datasetInfo, setDatasetInfo] = useState<DatasetOverviewData | null>(null);
-  const [datasetLoading, setDatasetLoading] = useState(true);
-  const [datasetError, setDatasetError] = useState<string | null>(null);
-
-  // Load real dataset summary counts from /api/dataset (no hardcoded dataset values).
-  useEffect(() => {
-    let cancelled = false;
-    setDatasetLoading(true);
-    setDatasetError(null);
-
-    fetch('/api/dataset')
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error('Failed to load dataset overview.');
-        }
-        return (await res.json()) as DatasetOverviewData;
-      })
-      .then((data) => {
-        if (!cancelled) {
-          setDatasetInfo(data);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setDatasetError('Unable to load dataset information from backend.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setDatasetLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const inputFeatureCount = datasetInfo
     ? datasetInfo.numericStats.length + datasetInfo.categoricalStats.length
@@ -327,7 +280,18 @@ export function AboutProjectPage({
           )}
 
           {datasetError && !datasetInfo && (
-            <p className="mt-4 text-sm text-red-900">{datasetError}</p>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-red-900">
+              <span>{datasetError}</span>
+              {onRetryDataset && (
+                <button
+                  type="button"
+                  onClick={onRetryDataset}
+                  className="cursor-pointer rounded-md border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-900 hover:bg-red-50"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
           )}
 
           {datasetInfo && (
@@ -407,7 +371,18 @@ export function AboutProjectPage({
           )}
 
           {metricsError && !metrics && (
-            <p className="mt-4 text-sm text-red-900">{metricsError}</p>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-red-900">
+              <span>{metricsError}</span>
+              {onRetryMetrics && (
+                <button
+                  type="button"
+                  onClick={onRetryMetrics}
+                  className="cursor-pointer rounded-md border border-red-300 bg-white px-2.5 py-1 text-xs font-medium text-red-900 hover:bg-red-50"
+                >
+                  Retry
+                </button>
+              )}
+            </div>
           )}
 
           {metrics && (

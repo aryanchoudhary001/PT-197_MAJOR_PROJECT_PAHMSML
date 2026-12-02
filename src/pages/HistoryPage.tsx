@@ -5,6 +5,7 @@ import {
 
 interface HistoryPageProps {
   items: SavedPredictionRecord[];
+  storageMode?: 'mongodb' | 'memory' | null;
   loading: boolean;
   error: string | null;
   errorCode: string | null;

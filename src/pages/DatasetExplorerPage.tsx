@@ -1,12 +1,13 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   DatasetCharts,
   type DatasetCategoryStat,
   type DatasetDistributionBucket,
   type DatasetTargetDistribution,
 } from '../components/DatasetCharts';
+import { ApiRequestError, fetchJson } from '../utils/api';
 
-interface DatasetSummaryData {
+export interface DatasetSummaryData {
   datasetFile: string;
   delimiter: string;
   rawRows: number;
@@ -153,14 +154,20 @@ const FEATURE_GUIDE: FeatureInfoRow[] = [
 ];
 
 interface DatasetExplorerPageProps {
+  summary: DatasetSummaryData | null;
+  summaryLoading: boolean;
+  summaryError: string | null;
+  onRetrySummary: () => void;
   onNavigate: (path: string) => void;
 }
 
-export function DatasetExplorerPage({ onNavigate }: DatasetExplorerPageProps) {
-  const [summary, setSummary] = useState<DatasetSummaryData | null>(null);
-  const [summaryLoading, setSummaryLoading] = useState(true);
-  const [summaryError, setSummaryError] = useState<string | null>(null);
-
+export function DatasetExplorerPage({
+  summary,
+  summaryLoading,
+  summaryError,
+  onRetrySummary,
+  onNavigate,
+}: DatasetExplorerPageProps) {
   const [preview, setPreview] = useState<DatasetPreviewData | null>(null);
   const [previewLoading, setPreviewLoading] = useState(true);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -169,43 +176,8 @@ export function DatasetExplorerPage({ onNavigate }: DatasetExplorerPageProps) {
   const [searchInput, setSearchInput] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
 
-  // Load dataset statistics, cleaning breakdown, and chart distributions from /api/dataset.
-  useEffect(() => {
-    let cancelled = false;
-    setSummaryLoading(true);
-    setSummaryError(null);
-
-    fetch('/api/dataset')
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error('Failed to load dataset summary.');
-        }
-        return (await res.json()) as DatasetSummaryData;
-      })
-      .then((data) => {
-        if (!cancelled) {
-          setSummary(data);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setSummaryError('Unable to load dataset summary from backend.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setSummaryLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   // Load 10 preview rows at a time from /api/dataset/preview.
-  useEffect(() => {
-    let cancelled = false;
+  const loadPreview = useCallback(async () => {
     setPreviewLoading(true);
     setPreviewError(null);
 
@@ -217,33 +189,26 @@ export function DatasetExplorerPage({ onNavigate }: DatasetExplorerPageProps) {
       params.set('search', appliedSearch);
     }
 
-    fetch(`/api/dataset/preview?${params.toString()}`)
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error('Failed to load dataset preview.');
-        }
-        return (await res.json()) as DatasetPreviewData;
-      })
-      .then((data) => {
-        if (!cancelled) {
-          setPreview(data);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setPreviewError('Unable to load dataset preview rows.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setPreviewLoading(false);
-        }
+    try {
+      const data = await fetchJson<DatasetPreviewData>(`/api/dataset/preview?${params.toString()}`, {
+        timeoutMs: 25000,
+        unreachableMessage: 'Unable to load dataset preview rows.',
       });
-
-    return () => {
-      cancelled = true;
-    };
+      setPreview(data);
+    } catch (err) {
+      const msg =
+        err instanceof ApiRequestError
+          ? err.message
+          : 'Unable to load dataset preview rows.';
+      setPreviewError(msg);
+    } finally {
+      setPreviewLoading(false);
+    }
   }, [page, appliedSearch]);
+
+  useEffect(() => {
+    void loadPreview();
+  }, [loadPreview]);
 
   function handleSearchSubmit(e: FormEvent) {
     e.preventDefault();
@@ -272,8 +237,15 @@ export function DatasetExplorerPage({ onNavigate }: DatasetExplorerPageProps) {
       )}
 
       {summaryError && !summary && (
-        <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-900">
-          {summaryError}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-900">
+          <span>{summaryError}</span>
+          <button
+            type="button"
+            onClick={onRetrySummary}
+            className="cursor-pointer rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-900 hover:bg-red-100"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -558,7 +530,16 @@ export function DatasetExplorerPage({ onNavigate }: DatasetExplorerPageProps) {
         )}
 
         {previewError && !previewLoading && (
-          <div className="p-6 text-sm text-red-900">{previewError}</div>
+          <div className="flex flex-wrap items-center justify-between gap-3 p-6 text-sm text-red-900">
+            <span>{previewError}</span>
+            <button
+              type="button"
+              onClick={() => void loadPreview()}
+              className="cursor-pointer rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-900 hover:bg-red-100"
+            >
+              Retry
+            </button>
+          </div>
         )}
 
         {!previewLoading && !previewError && preview && (

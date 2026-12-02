@@ -21,9 +21,10 @@ interface EvaluationPageProps {
   metrics: EvaluationMetricsData | null;
   loading: boolean;
   error: string | null;
+  onRetry?: () => void;
 }
 
-export function EvaluationPage({ metrics, loading, error }: EvaluationPageProps) {
+export function EvaluationPage({ metrics, loading, error, onRetry }: EvaluationPageProps) {
   if (loading && !metrics) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-500">
@@ -34,8 +35,17 @@ export function EvaluationPage({ metrics, loading, error }: EvaluationPageProps)
 
   if (error && !metrics) {
     return (
-      <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-900">
-        {error}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-900">
+        <span>{error}</span>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="cursor-pointer rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-900 hover:bg-red-100"
+          >
+            Retry
+          </button>
+        )}
       </div>
     );
   }

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   FeatureImportanceChart,
   type FeatureImportanceItemData,
 } from '../components/FeatureImportanceChart';
 import type { SavedPredictionRecord } from '../components/PredictionHistory';
 import type { SubmittedPatientFeatures } from '../components/PredictionInsights';
+import { ApiRequestError, fetchJson } from '../utils/api';
 
 interface ExplainabilityResponse {
   method: string;
@@ -112,38 +113,29 @@ export function ExplainableAIPage({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadImportance = useCallback(async () => {
     setLoading(true);
     setError(null);
-
-    fetch('/api/explainability')
-      .then(async (res) => {
-        if (!res.ok) {
-          throw new Error('Failed to load feature importance.');
-        }
-        return (await res.json()) as ExplainabilityResponse;
-      })
-      .then((json) => {
-        if (!cancelled) {
-          setData(json);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setError('Unable to load feature importance from the ANN backend.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-        }
+    try {
+      const json = await fetchJson<ExplainabilityResponse>('/api/explainability', {
+        timeoutMs: 30000,
+        unreachableMessage: 'Unable to load feature importance from the ANN backend.',
       });
-
-    return () => {
-      cancelled = true;
-    };
+      setData(json);
+    } catch (err) {
+      const msg =
+        err instanceof ApiRequestError
+          ? err.message
+          : 'Unable to load feature importance from the ANN backend.';
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadImportance();
+  }, [loadImportance]);
 
   // Automatically pick the newest saved prediction if none is selected yet.
   const effectiveSelectedId =
@@ -186,8 +178,15 @@ export function ExplainableAIPage({
         )}
 
         {error && !data && (
-          <div className="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-900">
-            {error}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-900">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => void loadImportance()}
+              className="cursor-pointer rounded-md border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-900 hover:bg-red-100"
+            >
+              Retry
+            </button>
           </div>
         )}
 
@@ -387,6 +386,15 @@ export function ExplainableAIPage({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
+                  {!data && (
+                    <tr>
+                      <td colSpan={4} className="px-4 py-4 text-center text-slate-500">
+                        {loading
+                          ? 'Loading global feature importance...'
+                          : error ?? 'Feature importance data is currently unavailable.'}
+                      </td>
+                    </tr>
+                  )}
                   {(data?.features ?? []).map((feat, idx) => {
                     const key = feat.feature as keyof SubmittedPatientFeatures;
                     const valueText = formatInputValue(key, selectedRecord.inputFeatures);

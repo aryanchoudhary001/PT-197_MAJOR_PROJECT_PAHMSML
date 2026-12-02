@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { SubmittedPatientFeatures } from './PredictionInsights';
 
 export interface SavedPredictionRecord {
@@ -24,6 +24,7 @@ export interface SavedPredictionRecord {
 
 interface PredictionHistoryProps {
   items: SavedPredictionRecord[];
+  storageMode?: 'mongodb' | 'memory' | null;
   loading: boolean;
   error: string | null;
   errorCode: string | null;
@@ -60,6 +61,7 @@ function formatDateTime(iso: string): string {
 
 export function PredictionHistory({
   items,
+  storageMode = null,
   loading,
   error,
   errorCode,
@@ -77,6 +79,17 @@ export function PredictionHistory({
   const [searchQuery, setSearchQuery] = useState('');
   const isUnconfigured = errorCode === 'MONGODB_NOT_CONFIGURED';
   const normalizedSearch = searchQuery.trim().toLowerCase();
+
+  useEffect(() => {
+    if (!selectedItem) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        onCloseDetail();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [selectedItem, onCloseDetail]);
 
   const filteredItems = useMemo(() => {
     if (!normalizedSearch) return items;
@@ -147,6 +160,13 @@ export function PredictionHistory({
           )}
         </div>
       </div>
+
+      {storageMode === 'memory' && !error && (
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950">
+          <span className="font-semibold">Temporary In-Memory Storage Active:</span>{' '}
+          <code className="rounded bg-amber-100 px-1 py-0.5 font-mono">MONGODB_URI</code> is not configured or MongoDB Atlas is offline. Saved predictions work normally during this session, but they will clear when the server restarts.
+        </div>
+      )}
 
       {successMessage && (
         <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
@@ -292,7 +312,7 @@ export function PredictionHistory({
                       <div>
                         <span className="text-slate-500">Chol / Gluc:</span>{' '}
                         <span className="font-medium">
-                          {LEVEL_LABELS[f.cholesterol]} / {LEVEL_LABELS[f.gluc]}
+                          {LEVEL_LABELS[f.cholesterol] ?? String(f.cholesterol)} / {LEVEL_LABELS[f.gluc] ?? String(f.gluc)}
                         </span>
                       </div>
                       <div>
@@ -346,9 +366,13 @@ export function PredictionHistory({
           role="dialog"
           aria-modal="true"
           aria-labelledby="saved-prediction-detail-title"
+          onClick={onCloseDetail}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
         >
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white p-6 shadow-xl"
+          >
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
                 <h4
@@ -462,13 +486,13 @@ export function PredictionHistory({
                 <div>
                   <dt className="text-slate-500">Cholesterol</dt>
                   <dd className="font-medium text-[#0F172A]">
-                    {LEVEL_LABELS[selectedItem.inputFeatures.cholesterol]} ({selectedItem.inputFeatures.cholesterol})
+                    {LEVEL_LABELS[selectedItem.inputFeatures.cholesterol] ?? 'Unknown'} ({selectedItem.inputFeatures.cholesterol})
                   </dd>
                 </div>
                 <div>
                   <dt className="text-slate-500">Glucose</dt>
                   <dd className="font-medium text-[#0F172A]">
-                    {LEVEL_LABELS[selectedItem.inputFeatures.gluc]} ({selectedItem.inputFeatures.gluc})
+                    {LEVEL_LABELS[selectedItem.inputFeatures.gluc] ?? 'Unknown'} ({selectedItem.inputFeatures.gluc})
                   </dd>
                 </div>
                 <div>
